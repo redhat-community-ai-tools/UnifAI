@@ -4,6 +4,7 @@ A2AClient - Wrapper around official A2A SDK.
 Uses BaseHandler to convert SDK responses to A2AResult.
 """
 
+import logging
 from typing import Optional, AsyncIterator, Dict
 from uuid import uuid4
 
@@ -11,6 +12,7 @@ import httpx
 from pydantic import HttpUrl
 
 from a2a.client import A2ACardResolver, A2AClient as SDKA2AClient
+from a2a.client.errors import A2AClientHTTPError
 from a2a.types import (
     AgentCard,
     Message,
@@ -32,6 +34,10 @@ from a2a.types import (
 
 from mas.elements.providers.a2a_client.result import A2AResult
 from mas.elements.providers.a2a_client.handlers import BaseHandler
+
+logger = logging.getLogger(__name__)
+
+LEGACY_AGENT_CARD_WELL_KNOWN_PATH = "/.well-known/agent.json"
 
 
 class A2AClientError(Exception):
@@ -107,12 +113,24 @@ class A2AClient:
         self._sdk = None
 
     async def _fetch_agent_card(self) -> AgentCard:
-        """Fetch agent card from server."""
+        """Fetch agent card from server, falling back to legacy well-known path."""
         resolver = A2ACardResolver(
             httpx_client=self._httpx,
             base_url=self._base_url,
         )
-        return await resolver.get_agent_card()
+        try:
+            return await resolver.get_agent_card()
+        except A2AClientHTTPError as e:
+            if e.status_code != 404:
+                raise
+            logger.debug(
+                "Agent card not found at default well-known path (404); "
+                "falling back to %s",
+                LEGACY_AGENT_CARD_WELL_KNOWN_PATH,
+            )
+            return await resolver.get_agent_card(
+                relative_card_path=LEGACY_AGENT_CARD_WELL_KNOWN_PATH,
+            )
 
     def _require_connected(self) -> None:
         """Ensure client is connected."""
