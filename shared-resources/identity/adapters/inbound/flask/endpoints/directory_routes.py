@@ -18,7 +18,18 @@ def _parse_limit(default: int = 20) -> int:
 
 
 def _user_token():
-    return request.headers.get("X-User-Token")
+    """Retrieve the user's access token from the server-side session."""
+    auth_manager = current_app.extensions.get('auth_manager')
+    if auth_manager:
+        try:
+            session_data = auth_manager._get_server_session()
+            if session_data:
+                access_token = session_data.get('access_token')
+                if access_token:
+                    return access_token
+        except Exception:
+            logger.exception("_user_token: server session lookup failed")
+    return request.headers.get("X-User-Token")  # ponytail: fallback for backward compat
 
 
 def _cached_fetch(cache, cache_key: str, fetch: Callable, response_key: str, log_action: str):
